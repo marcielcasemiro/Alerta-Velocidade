@@ -15,8 +15,8 @@ android {
         applicationId = "com.marciel.alertavelocidade"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
 
     // Chave própria do app (fixa): permite instalar versões novas por cima.

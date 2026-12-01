@@ -52,6 +52,14 @@ object TrechoStore {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply()
     }
 
+    /** Trechos que já vêm cadastrados na primeira vez que o app abre (podem ser editados ou excluídos). */
+    fun cadastrarIniciais(ctx: Context) {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean("iniciais_v1", false)) return
+        salvar(ctx, Trecho(1L, "Trecho 1", -22.5429268, -47.4136052, -22.5426825, -47.4142462, 28))
+        prefs.edit().putBoolean("iniciais_v1", true).apply()
+    }
+
     fun salvar(ctx: Context, trecho: Trecho) {
         val lista = listar(ctx).filter { it.id != trecho.id } + trecho
         gravar(ctx, lista)

@@ -21,7 +21,10 @@ import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.sqrt
 import kotlin.math.roundToInt
 
 class SpeedService : Service(), LocationListener {
@@ -101,10 +104,11 @@ class SpeedService : Service(), LocationListener {
 
     override fun onLocationChanged(location: Location) {
         val kmh = calcularKmh(location)
+        val anterior = ultimaLocalizacao
         ultimaLocalizacao = location
         SpeedState.ultimaLocalizacao = location
 
-        verificarTrechos(location)
+        verificarTrechos(anterior, location, kmh)
         ajustarIntervaloGps(location)
 
         SpeedState.velocidade = kmh
@@ -115,14 +119,14 @@ class SpeedService : Service(), LocationListener {
     }
 
     /** Liga o trecho ao chegar no início e desliga ao chegar no fim. */
-    private fun verificarTrechos(loc: Location) {
+    private fun verificarTrechos(anterior: Location?, loc: Location, kmh: Float) {
         if (!SpeedState.auto(this)) {
             if (SpeedState.trechoAtivo != null) sairDoTrecho()
             return
         }
 
         trechoIgnorado?.let {
-            if (distancia(loc, it.latIni, it.lonIni) > RAIO_METROS * 3) trechoIgnorado = null
+            if (distancia(loc, it.latIni, it.lonIni) > raioDo(it) * 3) trechoIgnorado = null
         }
 
         val ativo = SpeedState.trechoAtivo
@@ -130,16 +134,22 @@ class SpeedService : Service(), LocationListener {
             val dFim = distancia(loc, ativo.latFim, ativo.lonFim)
             menorDistanciaFim = min(menorDistanciaFim, dFim)
             when {
-                // Chegou no ponto final.
-                dFim <= RAIO_METROS -> { sairDoTrecho(); bipCurto(ToneGenerator.TONE_PROP_ACK) }
+                // Chegou (ou passou direto) pelo ponto final.
+                distanciaAoCaminho(anterior, loc, ativo.latFim, ativo.lonFim) <= raioDo(ativo) -> {
+                    sairDoTrecho(); bipCurto(ToneGenerator.TONE_PROP_ACK)
+                }
                 // Está se afastando do final (pegou outro caminho ou passou no sentido contrário).
-                dFim > menorDistanciaFim + MARGEM_SAIDA_METROS -> { sairDoTrecho(); bipCurto(ToneGenerator.TONE_PROP_ACK) }
+                dFim > menorDistanciaFim + margemSaida(ativo) -> {
+                    sairDoTrecho(); bipCurto(ToneGenerator.TONE_PROP_ACK)
+                }
             }
             return
         }
 
         val novo = TrechoStore.listar(this).firstOrNull {
-            it.id != trechoIgnorado?.id && distancia(loc, it.latIni, it.lonIni) <= RAIO_METROS
+            it.id != trechoIgnorado?.id &&
+                distanciaAoCaminho(anterior, loc, it.latIni, it.lonIni) <= raioDo(it) &&
+                !indoNoSentidoContrario(loc, kmh, it)
         } ?: return
         SpeedState.trechoAtivo = novo
         menorDistanciaFim = distancia(loc, novo.latFim, novo.lonFim)
@@ -157,6 +167,50 @@ class SpeedService : Service(), LocationListener {
             TrechoStore.listar(this).any { distancia(loc, it.latIni, it.lonIni) < DISTANCIA_PERTO_METROS }
         val desejado = if (perto) INTERVALO_RAPIDO else INTERVALO_LENTO
         if (desejado != intervaloGps) ligarGps(desejado)
+    }
+
+    /** Raio em volta do início/fim: menor em trechos curtos, para os dois círculos não se encostarem. */
+    private fun raioDo(t: Trecho): Float = (comprimento(t) / 3f).coerceIn(RAIO_MIN_METROS, RAIO_METROS)
+
+    private fun margemSaida(t: Trecho): Float = (comprimento(t) / 2f).coerceIn(100f, MARGEM_SAIDA_METROS)
+
+    private fun comprimento(t: Trecho): Float {
+        val r = FloatArray(1)
+        Location.distanceBetween(t.latIni, t.lonIni, t.latFim, t.lonFim, r)
+        return r[0]
+    }
+
+    /** Ao chegar no início andando claramente para o lado oposto ao fim, não liga o trecho. */
+    private fun indoNoSentidoContrario(loc: Location, kmh: Float, t: Trecho): Boolean {
+        if (!loc.hasBearing() || kmh < 8f) return false
+        val r = FloatArray(2)
+        Location.distanceBetween(loc.latitude, loc.longitude, t.latFim, t.lonFim, r)
+        var dif = abs(loc.bearing - r[1]) % 360f
+        if (dif > 180f) dif = 360f - dif
+        return dif > 120f
+    }
+
+    /**
+     * Distância do ponto até o caminho feito entre a leitura anterior e a atual do GPS.
+     * Assim o ponto é detectado mesmo se o carro "pular" por cima dele entre duas leituras.
+     */
+    private fun distanciaAoCaminho(anterior: Location?, atual: Location, lat: Double, lon: Double): Float {
+        val dAtual = distancia(atual, lat, lon)
+        if (anterior == null) return dAtual
+        val segundos = (atual.elapsedRealtimeNanos - anterior.elapsedRealtimeNanos) / 1e9
+        if (segundos > 10 || atual.distanceTo(anterior) > 300f) return dAtual
+
+        val mLat = 111_320.0
+        val mLon = 111_320.0 * cos(Math.toRadians(lat))
+        val ax = (anterior.longitude - lon) * mLon
+        val ay = (anterior.latitude - lat) * mLat
+        val dx = (atual.longitude - lon) * mLon - ax
+        val dy = (atual.latitude - lat) * mLat - ay
+        val len2 = dx * dx + dy * dy
+        val t = if (len2 < 1e-6) 1.0 else (-(ax * dx + ay * dy) / len2).coerceIn(0.0, 1.0)
+        val px = ax + t * dx
+        val py = ay + t * dy
+        return min(dAtual, sqrt(px * px + py * py).toFloat())
     }
 
     private fun distancia(loc: Location, lat: Double, lon: Double): Float {
@@ -256,6 +310,7 @@ class SpeedService : Service(), LocationListener {
 
         /** Distância do ponto de início/fim para considerar que chegou nele. */
         private const val RAIO_METROS = 50f
+        private const val RAIO_MIN_METROS = 15f
         private const val MARGEM_SAIDA_METROS = 500f
         private const val DISTANCIA_PERTO_METROS = 2000f
     }

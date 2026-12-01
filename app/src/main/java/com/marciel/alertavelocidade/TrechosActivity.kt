@@ -42,7 +42,8 @@ class TrechosActivity : Activity() {
         conteudo.addView(texto("Meus trechos", 26f, Color.WHITE, negrito = true))
         conteudo.addView(
             texto(
-                "O alerta liga ao chegar no INÍCIO e desliga ao chegar no FIM. " +
+                "O alerta liga ao passar pelo INÍCIO (ex.: entrada do condomínio) e fica ligado, " +
+                    "ande por onde andar, até passar pelo FIM (ex.: saída do condomínio). " +
                     "Para pegar uma coordenada: no Google Maps, toque e segure no ponto da rua " +
                     "e copie os números que aparecem (ex.: -23.550520, -46.633308).",
                 15f, Color.parseColor("#FFB0B0B0")
@@ -160,13 +161,13 @@ class TrechosActivity : Activity() {
 
         form.addView(rotulo("Nome"))
         form.addView(edtNome)
-        form.addView(rotulo("Coordenada de INÍCIO (liga o alerta)"))
+        form.addView(rotulo("INÍCIO – ex.: entrada (liga o alerta)"))
         form.addView(edtInicio)
         form.addView(Button(this).apply {
             text = "Usar minha posição atual"
             setOnClickListener { pegarPosicao(edtInicio) }
         })
-        form.addView(rotulo("Coordenada de FIM (desliga o alerta)"))
+        form.addView(rotulo("FIM – ex.: saída (desliga o alerta)"))
         form.addView(edtFim)
         form.addView(Button(this).apply {
             text = "Usar minha posição atual"

@@ -42,6 +42,10 @@ object SpeedState {
     fun auto(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_AUTO, false)
     fun salvarAuto(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean(KEY_AUTO, v).apply() }
 
+    /** Trecho em que o carro estava, guardado para continuar valendo se o celular reiniciar. */
+    fun trechoSalvo(ctx: Context): Long = prefs(ctx).getLong("trecho_ativo", -1L)
+    fun salvarTrecho(ctx: Context, id: Long?) { prefs(ctx).edit().putLong("trecho_ativo", id ?: -1L).apply() }
+
     /** Limite que vale agora: o do trecho, senão o manual (se ligado), senão nenhum. */
     fun limiteEfetivo(ctx: Context): Int? =
         trechoAtivo?.limite ?: if (manual(ctx)) limite(ctx) else null

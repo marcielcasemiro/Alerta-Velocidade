@@ -22,8 +22,12 @@ App Android simples, para uso pessoal: mostra a velocidade atual pelo GPS e toca
   - Coordenada: no Google Maps, toque e segure no ponto da rua e copie os números
     (ex.: `-23.550520, -46.633308`). Ou, estando no local, toque em **Usar minha posição atual**.
 - Ligue a chave **Alerta automático nos trechos** e escolha **Permitir o tempo todo** na localização.
-- Ao passar perto do início (até 50 m; em trechos curtos, um terço do comprimento): dois bipes curtos, e o limite do trecho passa a valer.
-- Ao chegar perto do fim (ou se afastar do trecho): um bipe curto e o alerta do trecho desliga.
+- Ao passar pelo **início** (ex.: entrada do condomínio): dois bipes curtos, e o limite do trecho passa a valer,
+  por onde quer que você ande depois.
+- Ao passar pelo **fim** (ex.: saída do condomínio): um bipe curto e o alerta do trecho desliga.
+  Depois de sair, o trecho só liga de novo quando você se afastar uns 150 m da portaria.
+- Segurança: se ficar a mais de 3 km do início sem passar pelo fim, o trecho desliga sozinho.
+- Se o celular reiniciar dentro do trecho, ele continua ativo.
 - Com a chave ligada, o app começa sozinho quando o celular é ligado.
 - **Encerrar trecho agora** (na tela ou na notificação) desliga o trecho na hora.
 

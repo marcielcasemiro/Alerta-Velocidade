@@ -35,11 +35,14 @@ class SpeedService : Service(), LocationListener {
     private var ultimaLocalizacao: Location? = null
     private var intervaloGps = 0L
 
-    /** Menor distância até o fim do trecho desde que entrou (para saber se está indo embora). */
-    private var menorDistanciaFim = Float.MAX_VALUE
+    /** Hora da última vez que o carro estava andando (para economizar GPS quando parado). */
+    private var ultimoMovimento = 0L
 
-    /** Trecho encerrado à mão: não religa até o carro se afastar do início dele. */
-    private var trechoIgnorado: Trecho? = null
+    /**
+     * Trecho que acabou de ser encerrado (passou pela saída ou encerrado à mão).
+     * Não liga de novo até o carro se afastar da portaria, para não religar ao passar pela entrada na rua.
+     */
+    private var trechoBloqueado: Trecho? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -47,6 +50,7 @@ class SpeedService : Service(), LocationListener {
         super.onCreate()
         criarCanal()
         locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        ultimoMovimento = SystemClock.elapsedRealtime()
         tone = try { ToneGenerator(AudioManager.STREAM_ALARM, 100) } catch (e: RuntimeException) { null }
     }
 
@@ -59,8 +63,14 @@ class SpeedService : Service(), LocationListener {
             startForeground(NOTIF_ID, notif)
         }
 
+        // Se o celular foi desligado dentro do trecho (ex.: dentro do condomínio), continua ativo.
+        if (SpeedState.trechoAtivo == null && SpeedState.auto(this)) {
+            val id = SpeedState.trechoSalvo(this)
+            SpeedState.trechoAtivo = TrechoStore.listar(this).firstOrNull { it.id == id }
+        }
+
         if (intent?.action == ACTION_ENCERRAR_TRECHO) {
-            SpeedState.trechoAtivo?.let { trechoIgnorado = it }
+            SpeedState.trechoAtivo?.let { trechoBloqueado = it }
             sairDoTrecho()
         }
 
@@ -86,7 +96,7 @@ class SpeedService : Service(), LocationListener {
         tone = null
         SpeedState.rodando = false
         SpeedState.velocidade = null
-        SpeedState.trechoAtivo = null
+        SpeedState.trechoAtivo = null // continua salvo; volta quando o serviço religar
         super.onDestroy()
     }
 
@@ -109,7 +119,7 @@ class SpeedService : Service(), LocationListener {
         SpeedState.ultimaLocalizacao = location
 
         verificarTrechos(anterior, location, kmh)
-        ajustarIntervaloGps(location)
+        ajustarIntervaloGps(location, kmh)
 
         SpeedState.velocidade = kmh
         atualizarNotificacao()
@@ -118,61 +128,80 @@ class SpeedService : Service(), LocationListener {
         if (limite != null && kmh >= limite) alertar()
     }
 
-    /** Liga o trecho ao chegar no início e desliga ao chegar no fim. */
+    /**
+     * Liga o trecho ao passar pelo ponto de INÍCIO (ex.: entrada do condomínio)
+     * e só desliga ao passar pelo ponto de FIM (ex.: saída do condomínio),
+     * não importa por onde o carro ande no meio.
+     */
     private fun verificarTrechos(anterior: Location?, loc: Location, kmh: Float) {
         if (!SpeedState.auto(this)) {
             if (SpeedState.trechoAtivo != null) sairDoTrecho()
             return
         }
 
-        trechoIgnorado?.let {
-            if (distancia(loc, it.latIni, it.lonIni) > raioDo(it) * 3) trechoIgnorado = null
+        trechoBloqueado?.let {
+            if (distancia(loc, it.latIni, it.lonIni) > DISTANCIA_LIBERA_METROS &&
+                distancia(loc, it.latFim, it.lonFim) > DISTANCIA_LIBERA_METROS
+            ) trechoBloqueado = null
         }
 
         val ativo = SpeedState.trechoAtivo
         if (ativo != null) {
-            val dFim = distancia(loc, ativo.latFim, ativo.lonFim)
-            menorDistanciaFim = min(menorDistanciaFim, dFim)
             when {
-                // Chegou (ou passou direto) pelo ponto final.
+                // Passou pelo ponto de fim (saída).
                 distanciaAoCaminho(anterior, loc, ativo.latFim, ativo.lonFim) <= raioDo(ativo) -> {
-                    sairDoTrecho(); bipCurto(ToneGenerator.TONE_PROP_ACK)
+                    trechoBloqueado = ativo
+                    sairDoTrecho()
+                    bipCurto(ToneGenerator.TONE_PROP_ACK)
                 }
-                // Está se afastando do final (pegou outro caminho ou passou no sentido contrário).
-                dFim > menorDistanciaFim + margemSaida(ativo) -> {
-                    sairDoTrecho(); bipCurto(ToneGenerator.TONE_PROP_ACK)
+                // Segurança: muito longe, saiu por outro caminho sem passar pelo fim.
+                distancia(loc, ativo.latIni, ativo.lonIni) > DISTANCIA_SEGURANCA_METROS -> {
+                    sairDoTrecho()
+                    bipCurto(ToneGenerator.TONE_PROP_ACK)
                 }
             }
             return
         }
 
         val novo = TrechoStore.listar(this).firstOrNull {
-            it.id != trechoIgnorado?.id &&
+            it.id != trechoBloqueado?.id &&
                 distanciaAoCaminho(anterior, loc, it.latIni, it.lonIni) <= raioDo(it) &&
-                !indoNoSentidoContrario(loc, kmh, it)
+                !seguindoAoContrario(loc, kmh, it)
         } ?: return
-        SpeedState.trechoAtivo = novo
-        menorDistanciaFim = distancia(loc, novo.latFim, novo.lonFim)
+        entrarNoTrecho(novo)
         bipCurto(ToneGenerator.TONE_PROP_BEEP2)
+    }
+
+    private fun entrarNoTrecho(t: Trecho) {
+        SpeedState.trechoAtivo = t
+        SpeedState.salvarTrecho(this, t.id)
     }
 
     private fun sairDoTrecho() {
         SpeedState.trechoAtivo = null
-        menorDistanciaFim = Float.MAX_VALUE
+        SpeedState.salvarTrecho(this, null)
     }
 
-    /** Longe de qualquer trecho, lê o GPS com menos frequência para economizar bateria. */
-    private fun ajustarIntervaloGps(loc: Location) {
+    /**
+     * GPS mais frequente perto dos trechos ou dentro de um; mais espaçado longe deles
+     * ou com o carro parado (ex.: estacionado em casa), para economizar bateria.
+     */
+    private fun ajustarIntervaloGps(loc: Location, kmh: Float) {
+        val agora = SystemClock.elapsedRealtime()
+        if (kmh >= 6f) ultimoMovimento = agora
+        val parado = agora - ultimoMovimento > TEMPO_PARADO_MS
         val perto = SpeedState.manual(this) || SpeedState.trechoAtivo != null ||
             TrechoStore.listar(this).any { distancia(loc, it.latIni, it.lonIni) < DISTANCIA_PERTO_METROS }
-        val desejado = if (perto) INTERVALO_RAPIDO else INTERVALO_LENTO
+        val desejado = when {
+            parado -> INTERVALO_PARADO
+            perto -> INTERVALO_RAPIDO
+            else -> INTERVALO_LENTO
+        }
         if (desejado != intervaloGps) ligarGps(desejado)
     }
 
-    /** Raio em volta do início/fim: menor em trechos curtos, para os dois círculos não se encostarem. */
+    /** Raio em volta do início/fim: menor quando os dois pontos são próximos, para não se encostarem. */
     private fun raioDo(t: Trecho): Float = (comprimento(t) / 3f).coerceIn(RAIO_MIN_METROS, RAIO_METROS)
-
-    private fun margemSaida(t: Trecho): Float = (comprimento(t) / 2f).coerceIn(100f, MARGEM_SAIDA_METROS)
 
     private fun comprimento(t: Trecho): Float {
         val r = FloatArray(1)
@@ -180,14 +209,17 @@ class SpeedService : Service(), LocationListener {
         return r[0]
     }
 
-    /** Ao chegar no início andando claramente para o lado oposto ao fim, não liga o trecho. */
-    private fun indoNoSentidoContrario(loc: Location, kmh: Float, t: Trecho): Boolean {
+    /**
+     * Passando pelo início seguindo em linha reta para o lado oposto ao fim
+     * (ex.: só passando pela rua em frente à portaria), não liga.
+     */
+    private fun seguindoAoContrario(loc: Location, kmh: Float, t: Trecho): Boolean {
         if (!loc.hasBearing() || kmh < 8f) return false
         val r = FloatArray(2)
-        Location.distanceBetween(loc.latitude, loc.longitude, t.latFim, t.lonFim, r)
+        Location.distanceBetween(t.latFim, t.lonFim, t.latIni, t.lonIni, r)
         var dif = abs(loc.bearing - r[1]) % 360f
         if (dif > 180f) dif = 360f - dif
-        return dif > 120f
+        return dif < 40f
     }
 
     /**
@@ -198,7 +230,7 @@ class SpeedService : Service(), LocationListener {
         val dAtual = distancia(atual, lat, lon)
         if (anterior == null) return dAtual
         val segundos = (atual.elapsedRealtimeNanos - anterior.elapsedRealtimeNanos) / 1e9
-        if (segundos > 10 || atual.distanceTo(anterior) > 300f) return dAtual
+        if (segundos > 15 || atual.distanceTo(anterior) > 300f) return dAtual
 
         val mLat = 111_320.0
         val mLon = 111_320.0 * cos(Math.toRadians(lat))
@@ -307,11 +339,14 @@ class SpeedService : Service(), LocationListener {
         private const val INTERVALO_ALERTA_MS = 3000L
         private const val INTERVALO_RAPIDO = 1000L
         private const val INTERVALO_LENTO = 5000L
+        private const val INTERVALO_PARADO = 10_000L
+        private const val TEMPO_PARADO_MS = 2 * 60 * 1000L
 
         /** Distância do ponto de início/fim para considerar que chegou nele. */
         private const val RAIO_METROS = 50f
         private const val RAIO_MIN_METROS = 15f
-        private const val MARGEM_SAIDA_METROS = 500f
+        private const val DISTANCIA_LIBERA_METROS = 150f
+        private const val DISTANCIA_SEGURANCA_METROS = 3000f
         private const val DISTANCIA_PERTO_METROS = 2000f
     }
 }

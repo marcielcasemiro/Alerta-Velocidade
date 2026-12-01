@@ -78,6 +78,8 @@ class MainActivity : Activity() {
                 pedirPermissoes(REQ_AUTO)
             } else {
                 SpeedState.salvarAuto(this, false)
+                SpeedState.salvarTrecho(this, null)
+                SpeedState.trechoAtivo = null
                 sincronizarServico()
                 atualizarTela()
             }

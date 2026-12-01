@@ -6,25 +6,37 @@
     android:background="#FF121212"
     android:gravity="center_horizontal"
     android:orientation="vertical"
-    android:padding="24dp">
+    android:padding="20dp">
 
     <TextView
         android:id="@+id/txtStatus"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="24dp"
+        android:layout_marginTop="8dp"
+        android:gravity="center"
         android:text="Parado"
         android:textColor="#FFB0B0B0"
         android:textSize="18sp" />
 
     <TextView
+        android:id="@+id/txtTrecho"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:gravity="center"
+        android:textColor="#FFFFC107"
+        android:textSize="18sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <TextView
         android:id="@+id/txtSpeed"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="32dp"
+        android:layout_marginTop="8dp"
         android:text="--"
         android:textColor="#FFFFFFFF"
-        android:textSize="120sp"
+        android:textSize="104sp"
         android:textStyle="bold" />
 
     <TextView
@@ -32,46 +44,45 @@
         android:layout_height="wrap_content"
         android:text="km/h"
         android:textColor="#FFB0B0B0"
-        android:textSize="24sp" />
+        android:textSize="22sp" />
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="48dp"
-        android:text="Limite"
+        android:layout_marginTop="24dp"
+        android:text="Limite manual"
         android:textColor="#FFB0B0B0"
-        android:textSize="18sp" />
+        android:textSize="16sp" />
 
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <Button
             android:id="@+id/btnMenos"
-            android:layout_width="72dp"
-            android:layout_height="72dp"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
             android:text="−"
-            android:textSize="32sp" />
+            android:textSize="28sp" />
 
         <TextView
             android:id="@+id/txtLimite"
-            android:layout_width="140dp"
+            android:layout_width="120dp"
             android:layout_height="wrap_content"
             android:gravity="center"
             android:text="60"
             android:textColor="#FFFFC107"
-            android:textSize="48sp"
+            android:textSize="40sp"
             android:textStyle="bold" />
 
         <Button
             android:id="@+id/btnMais"
-            android:layout_width="72dp"
-            android:layout_height="72dp"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
             android:text="+"
-            android:textSize="32sp" />
+            android:textSize="28sp" />
     </LinearLayout>
 
     <View
@@ -80,10 +91,35 @@
         android:layout_weight="1" />
 
     <Button
+        android:id="@+id/btnEncerrarTrecho"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:text="Encerrar trecho agora"
+        android:textSize="18sp"
+        android:visibility="gone" />
+
+    <Switch
+        android:id="@+id/swAuto"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
+        android:text="Alerta automático nos trechos\n(liga sozinho com o celular)"
+        android:textColor="#FFFFFFFF"
+        android:textSize="16sp" />
+
+    <Button
+        android:id="@+id/btnTrechos"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:text="Meus trechos"
+        android:textSize="18sp" />
+
+    <Button
         android:id="@+id/btnIniciar"
         android:layout_width="match_parent"
-        android:layout_height="72dp"
-        android:layout_marginBottom="16dp"
-        android:text="Iniciar"
-        android:textSize="22sp" />
+        android:layout_height="64dp"
+        android:layout_marginBottom="8dp"
+        android:text="Iniciar manual"
+        android:textSize="20sp" />
 </LinearLayout>

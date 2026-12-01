@@ -11,10 +11,21 @@ App Android simples, para uso pessoal: mostra a velocidade atual pelo GPS e toca
 
 ## Como usar
 
+### Manual
 - Ajuste o limite com **−** / **+** (de 5 em 5 km/h).
-- Toque em **Iniciar** e aceite as permissões de localização e notificação.
-- Acima do limite: tela fica vermelha, alarme e vibração a cada 3 segundos.
-- Toque em **Parar** para encerrar.
+- Toque em **Iniciar manual** e aceite as permissões de localização e notificação.
+- Na velocidade limite ou acima: tela vermelha, alarme e vibração a cada 3 segundos.
+- Toque em **Parar manual** para encerrar.
+
+### Automático por trechos
+- Em **Meus trechos**, cadastre: nome, coordenada de **início**, coordenada de **fim** e o limite.
+  - Coordenada: no Google Maps, toque e segure no ponto da rua e copie os números
+    (ex.: `-23.550520, -46.633308`). Ou, estando no local, toque em **Usar minha posição atual**.
+- Ligue a chave **Alerta automático nos trechos** e escolha **Permitir o tempo todo** na localização.
+- Ao passar a menos de 50 m do início: dois bipes curtos, e o limite do trecho passa a valer.
+- Ao chegar a 50 m do fim (ou se afastar do trecho): um bipe curto e o alerta do trecho desliga.
+- Com a chave ligada, o app começa sozinho quando o celular é ligado.
+- **Encerrar trecho agora** (na tela ou na notificação) desliga o trecho na hora.
 
 ## Chave de assinatura
 

@@ -1,12 +1,16 @@
 package com.marciel.alertavelocidade
 
 import android.content.Context
+import android.location.Location
 
-/** Estado compartilhado entre a tela e o serviço (tudo roda na thread principal). */
+/** Estado compartilhado entre as telas e o serviço (tudo roda na thread principal). */
 object SpeedState {
     private const val PREFS = "alerta_prefs"
     private const val KEY_LIMITE = "limite"
+    private const val KEY_MANUAL = "manual"
+    private const val KEY_AUTO = "auto"
 
+    /** O serviço de GPS está rodando. */
     var rodando = false
         set(value) { field = value; notificar() }
 
@@ -14,14 +18,31 @@ object SpeedState {
     var velocidade: Float? = null
         set(value) { field = value; notificar() }
 
+    /** Trecho em que o carro está agora (alerta automático ligado), ou null. */
+    var trechoAtivo: Trecho? = null
+        set(value) { field = value; notificar() }
+
+    /** Última posição recebida do GPS (usada no botão "Usar minha posição"). */
+    var ultimaLocalizacao: Location? = null
+
     var listener: (() -> Unit)? = null
 
     private fun notificar() { listener?.invoke() }
 
-    fun limite(ctx: Context): Int =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_LIMITE, 60)
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun salvarLimite(ctx: Context, valor: Int) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_LIMITE, valor).apply()
-    }
+    fun limite(ctx: Context): Int = prefs(ctx).getInt(KEY_LIMITE, 60)
+    fun salvarLimite(ctx: Context, valor: Int) { prefs(ctx).edit().putInt(KEY_LIMITE, valor).apply() }
+
+    /** Monitoramento manual (botão Iniciar/Parar), usa o limite manual. */
+    fun manual(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_MANUAL, false)
+    fun salvarManual(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean(KEY_MANUAL, v).apply() }
+
+    /** Modo automático por trechos (também liga sozinho quando o celular é ligado). */
+    fun auto(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_AUTO, false)
+    fun salvarAuto(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean(KEY_AUTO, v).apply() }
+
+    /** Limite que vale agora: o do trecho, senão o manual (se ligado), senão nenhum. */
+    fun limiteEfetivo(ctx: Context): Int? =
+        trechoAtivo?.limite ?: if (manual(ctx)) limite(ctx) else null
 }

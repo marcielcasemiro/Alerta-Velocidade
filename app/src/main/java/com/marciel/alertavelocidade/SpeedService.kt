@@ -21,6 +21,7 @@ import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 class SpeedService : Service(), LocationListener {
@@ -29,6 +30,13 @@ class SpeedService : Service(), LocationListener {
     private var tone: ToneGenerator? = null
     private var ultimoAlerta = 0L
     private var ultimaLocalizacao: Location? = null
+    private var intervaloGps = 0L
+
+    /** Menor distância até o fim do trecho desde que entrou (para saber se está indo embora). */
+    private var menorDistanciaFim = Float.MAX_VALUE
+
+    /** Trecho encerrado à mão: não religa até o carro se afastar do início dele. */
+    private var trechoIgnorado: Trecho? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -40,24 +48,32 @@ class SpeedService : Service(), LocationListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val notif = montarNotificacao("Procurando sinal de GPS…")
+        // Precisa ser chamado logo no início, sempre que o serviço é iniciado.
+        val notif = montarNotificacao(textoNotificacao())
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
         } else {
             startForeground(NOTIF_ID, notif)
         }
 
-        try {
-            locationManager.requestLocationUpdates(
-                LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper()
-            )
-        } catch (e: SecurityException) {
+        if (intent?.action == ACTION_ENCERRAR_TRECHO) {
+            SpeedState.trechoAtivo?.let { trechoIgnorado = it }
+            sairDoTrecho()
+        }
+
+        if (!SpeedState.manual(this) && !SpeedState.auto(this)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!SpeedState.auto(this) && SpeedState.trechoAtivo != null) sairDoTrecho()
+
+        if (intervaloGps == 0L && !ligarGps(INTERVALO_RAPIDO)) {
             stopSelf()
             return START_NOT_STICKY
         }
 
-        SpeedState.velocidade = null
         SpeedState.rodando = true
+        atualizarNotificacao()
         return START_STICKY
     }
 
@@ -67,19 +83,86 @@ class SpeedService : Service(), LocationListener {
         tone = null
         SpeedState.rodando = false
         SpeedState.velocidade = null
+        SpeedState.trechoAtivo = null
         super.onDestroy()
+    }
+
+    private fun ligarGps(intervalo: Long): Boolean = try {
+        locationManager.requestLocationUpdates(
+            LocationManager.GPS_PROVIDER, intervalo, 0f, this, Looper.getMainLooper()
+        )
+        intervaloGps = intervalo
+        true
+    } catch (e: SecurityException) {
+        false
+    } catch (e: IllegalArgumentException) {
+        false
     }
 
     override fun onLocationChanged(location: Location) {
         val kmh = calcularKmh(location)
         ultimaLocalizacao = location
+        SpeedState.ultimaLocalizacao = location
+
+        verificarTrechos(location)
+        ajustarIntervaloGps(location)
+
         SpeedState.velocidade = kmh
+        atualizarNotificacao()
 
-        val limite = SpeedState.limite(this)
-        val texto = "${kmh.roundToInt()} km/h  (limite $limite)"
-        getSystemService(NotificationManager::class.java).notify(NOTIF_ID, montarNotificacao(texto))
+        val limite = SpeedState.limiteEfetivo(this)
+        if (limite != null && kmh >= limite) alertar()
+    }
 
-        if (kmh > limite) alertar()
+    /** Liga o trecho ao chegar no início e desliga ao chegar no fim. */
+    private fun verificarTrechos(loc: Location) {
+        if (!SpeedState.auto(this)) {
+            if (SpeedState.trechoAtivo != null) sairDoTrecho()
+            return
+        }
+
+        trechoIgnorado?.let {
+            if (distancia(loc, it.latIni, it.lonIni) > RAIO_METROS * 3) trechoIgnorado = null
+        }
+
+        val ativo = SpeedState.trechoAtivo
+        if (ativo != null) {
+            val dFim = distancia(loc, ativo.latFim, ativo.lonFim)
+            menorDistanciaFim = min(menorDistanciaFim, dFim)
+            when {
+                // Chegou no ponto final.
+                dFim <= RAIO_METROS -> { sairDoTrecho(); bipCurto(ToneGenerator.TONE_PROP_ACK) }
+                // Está se afastando do final (pegou outro caminho ou passou no sentido contrário).
+                dFim > menorDistanciaFim + MARGEM_SAIDA_METROS -> { sairDoTrecho(); bipCurto(ToneGenerator.TONE_PROP_ACK) }
+            }
+            return
+        }
+
+        val novo = TrechoStore.listar(this).firstOrNull {
+            it.id != trechoIgnorado?.id && distancia(loc, it.latIni, it.lonIni) <= RAIO_METROS
+        } ?: return
+        SpeedState.trechoAtivo = novo
+        menorDistanciaFim = distancia(loc, novo.latFim, novo.lonFim)
+        bipCurto(ToneGenerator.TONE_PROP_BEEP2)
+    }
+
+    private fun sairDoTrecho() {
+        SpeedState.trechoAtivo = null
+        menorDistanciaFim = Float.MAX_VALUE
+    }
+
+    /** Longe de qualquer trecho, lê o GPS com menos frequência para economizar bateria. */
+    private fun ajustarIntervaloGps(loc: Location) {
+        val perto = SpeedState.manual(this) || SpeedState.trechoAtivo != null ||
+            TrechoStore.listar(this).any { distancia(loc, it.latIni, it.lonIni) < DISTANCIA_PERTO_METROS }
+        val desejado = if (perto) INTERVALO_RAPIDO else INTERVALO_LENTO
+        if (desejado != intervaloGps) ligarGps(desejado)
+    }
+
+    private fun distancia(loc: Location, lat: Double, lon: Double): Float {
+        val r = FloatArray(1)
+        Location.distanceBetween(loc.latitude, loc.longitude, lat, lon, r)
+        return r[0]
     }
 
     /** Usa a velocidade informada pelo GPS; se não houver, calcula pela distância entre leituras. */
@@ -107,6 +190,26 @@ class SpeedService : Service(), LocationListener {
         vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 300, 150, 300), -1))
     }
 
+    /** Bip curto ao entrar (dois bips) e ao sair (um bip) de um trecho. */
+    private fun bipCurto(tipo: Int) {
+        tone?.startTone(tipo, 400)
+    }
+
+    private fun textoNotificacao(): String {
+        val v = SpeedState.velocidade?.roundToInt()
+        val vel = if (v == null) "procurando GPS…" else "$v km/h"
+        val trecho = SpeedState.trechoAtivo
+        return when {
+            trecho != null -> "${trecho.nome}: $vel (limite ${trecho.limite})"
+            SpeedState.manual(this) -> "$vel (limite ${SpeedState.limite(this)})"
+            else -> "Aguardando chegar em um trecho · $vel"
+        }
+    }
+
+    private fun atualizarNotificacao() {
+        getSystemService(NotificationManager::class.java).notify(NOTIF_ID, montarNotificacao(textoNotificacao()))
+    }
+
     private fun criarCanal() {
         val canal = NotificationChannel(CANAL_ID, "Monitoramento de velocidade", NotificationManager.IMPORTANCE_LOW)
         getSystemService(NotificationManager::class.java).createNotificationChannel(canal)
@@ -117,25 +220,43 @@ class SpeedService : Service(), LocationListener {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        return Notification.Builder(this, CANAL_ID)
+        val builder = Notification.Builder(this, CANAL_ID)
             .setSmallIcon(R.drawable.ic_speed)
             .setContentTitle("Alerta Velocidade")
             .setContentText(texto)
             .setContentIntent(abrir)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .build()
+        if (SpeedState.trechoAtivo != null) {
+            val encerrar = PendingIntent.getForegroundService(
+                this, 1, Intent(this, SpeedService::class.java).setAction(ACTION_ENCERRAR_TRECHO),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            builder.addAction(Notification.Action.Builder(null, "Encerrar trecho", encerrar).build())
+        }
+        return builder.build()
     }
 
     // Necessários em Android < 10 (métodos abstratos nas versões antigas).
     @Deprecated("Deprecated in Java")
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
     override fun onProviderEnabled(provider: String) {}
-    override fun onProviderDisabled(provider: String) {}
+    override fun onProviderDisabled(provider: String) {
+        SpeedState.velocidade = null
+        atualizarNotificacao()
+    }
 
     companion object {
+        const val ACTION_ENCERRAR_TRECHO = "com.marciel.alertavelocidade.ENCERRAR_TRECHO"
         private const val CANAL_ID = "velocidade"
         private const val NOTIF_ID = 1
         private const val INTERVALO_ALERTA_MS = 3000L
+        private const val INTERVALO_RAPIDO = 1000L
+        private const val INTERVALO_LENTO = 5000L
+
+        /** Distância do ponto de início/fim para considerar que chegou nele. */
+        private const val RAIO_METROS = 50f
+        private const val MARGEM_SAIDA_METROS = 500f
+        private const val DISTANCIA_PERTO_METROS = 2000f
     }
 }

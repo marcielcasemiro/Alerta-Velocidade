@@ -32,6 +32,8 @@ class SpeedService : Service(), LocationListener {
     private lateinit var locationManager: LocationManager
     private var tone: ToneGenerator? = null
     private var ultimoAlerta = 0L
+    private var acimaDoLimite = false
+    private var ultimoAvisoCarro = 0L
     private var ultimaLocalizacao: Location? = null
     private var intervaloGps = 0L
 
@@ -49,6 +51,7 @@ class SpeedService : Service(), LocationListener {
     override fun onCreate() {
         super.onCreate()
         criarCanal()
+        CarAviso.criarCanal(this)
         locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         ultimoMovimento = SystemClock.elapsedRealtime()
         tone = try { ToneGenerator(AudioManager.STREAM_ALARM, 100) } catch (e: RuntimeException) { null }
@@ -94,6 +97,7 @@ class SpeedService : Service(), LocationListener {
         locationManager.removeUpdates(this)
         tone?.release()
         tone = null
+        CarAviso.limpar(this)
         SpeedState.rodando = false
         SpeedState.velocidade = null
         SpeedState.trechoAtivo = null // continua salvo; volta quando o serviço religar
@@ -125,7 +129,22 @@ class SpeedService : Service(), LocationListener {
         atualizarNotificacao()
 
         val limite = SpeedState.limiteEfetivo(this)
-        if (limite != null && kmh >= limite) alertar()
+        val acima = limite != null && kmh >= limite
+        if (acima) alertar()
+        avisarCarro(acima, kmh, limite)
+    }
+
+    /** Uma mensagem na tela do carro cada vez que passa a ficar acima do limite. */
+    private fun avisarCarro(acima: Boolean, kmh: Float, limite: Int?) {
+        val agora = SystemClock.elapsedRealtime()
+        if (acima && !acimaDoLimite && limite != null && agora - ultimoAvisoCarro > INTERVALO_AVISO_CARRO_MS) {
+            ultimoAvisoCarro = agora
+            val onde = SpeedState.trechoAtivo?.let { " em ${it.nome}" } ?: ""
+            CarAviso.mostrar(this, "⚠ Acima do limite$onde: ${kmh.roundToInt()} km/h. Limite $limite km/h.")
+        } else if (!acima && acimaDoLimite) {
+            CarAviso.limpar(this)
+        }
+        acimaDoLimite = acima
     }
 
     /**
@@ -170,6 +189,7 @@ class SpeedService : Service(), LocationListener {
         } ?: return
         entrarNoTrecho(novo)
         bipCurto(ToneGenerator.TONE_PROP_BEEP2)
+        CarAviso.mostrar(this, "Entrou em ${novo.nome}. Limite ${novo.limite} km/h.")
     }
 
     private fun entrarNoTrecho(t: Trecho) {
@@ -337,6 +357,7 @@ class SpeedService : Service(), LocationListener {
         private const val CANAL_ID = "velocidade"
         private const val NOTIF_ID = 1
         private const val INTERVALO_ALERTA_MS = 3000L
+        private const val INTERVALO_AVISO_CARRO_MS = 10_000L
         private const val INTERVALO_RAPIDO = 1000L
         private const val INTERVALO_LENTO = 5000L
         private const val INTERVALO_PARADO = 10_000L

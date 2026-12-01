@@ -15,8 +15,8 @@ android {
         applicationId = "com.marciel.alertavelocidade"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
     }
 
     // Chave própria do app (fixa): permite instalar versões novas por cima.
@@ -43,4 +43,9 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+}
+
+dependencies {
+    // Necessário para o aviso aparecer na tela do carro (Android Auto).
+    implementation("androidx.core:core-ktx:1.13.1")
 }

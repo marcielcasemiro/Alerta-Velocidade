@@ -139,8 +139,7 @@ class SpeedService : Service(), LocationListener {
         val agora = SystemClock.elapsedRealtime()
         if (acima && !acimaDoLimite && limite != null && agora - ultimoAvisoCarro > INTERVALO_AVISO_CARRO_MS) {
             ultimoAvisoCarro = agora
-            val onde = SpeedState.trechoAtivo?.let { " em ${it.nome}" } ?: ""
-            CarAviso.mostrar(this, "⚠ Acima do limite$onde: ${kmh.roundToInt()} km/h. Limite $limite km/h.")
+            CarAviso.mostrar(this, kmh.roundToInt(), limite)
         } else if (!acima && acimaDoLimite) {
             CarAviso.limpar(this)
         }
@@ -171,12 +170,12 @@ class SpeedService : Service(), LocationListener {
                 distanciaAoCaminho(anterior, loc, ativo.latFim, ativo.lonFim) <= raioDo(ativo) -> {
                     trechoBloqueado = ativo
                     sairDoTrecho()
-                    bipCurto(ToneGenerator.TONE_PROP_ACK)
+                    bipCurto(ToneGenerator.TONE_PROP_ACK); BipCarro.saida(this)
                 }
                 // Segurança: muito longe, saiu por outro caminho sem passar pelo fim.
                 distancia(loc, ativo.latIni, ativo.lonIni) > DISTANCIA_SEGURANCA_METROS -> {
                     sairDoTrecho()
-                    bipCurto(ToneGenerator.TONE_PROP_ACK)
+                    bipCurto(ToneGenerator.TONE_PROP_ACK); BipCarro.saida(this)
                 }
             }
             return
@@ -189,7 +188,7 @@ class SpeedService : Service(), LocationListener {
         } ?: return
         entrarNoTrecho(novo)
         bipCurto(ToneGenerator.TONE_PROP_BEEP2)
-        CarAviso.mostrar(this, "Entrou em ${novo.nome}. Limite ${novo.limite} km/h.")
+        BipCarro.entrada(this)
     }
 
     private fun entrarNoTrecho(t: Trecho) {
@@ -286,6 +285,7 @@ class SpeedService : Service(), LocationListener {
         ultimoAlerta = agora
 
         tone?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 700)
+        BipCarro.alerta(this)
 
         val vibrator: Vibrator = if (Build.VERSION.SDK_INT >= 31) {
             getSystemService(VibratorManager::class.java).defaultVibrator

@@ -25,9 +25,10 @@ object SpeedState {
     /** Última posição recebida do GPS (usada no botão "Usar minha posição"). */
     var ultimaLocalizacao: Location? = null
 
-    var listener: (() -> Unit)? = null
+    /** Telas que querem saber quando algo muda (tela do celular e tela do carro). */
+    val ouvintes = mutableSetOf<() -> Unit>()
 
-    private fun notificar() { listener?.invoke() }
+    private fun notificar() { ouvintes.toList().forEach { it() } }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 

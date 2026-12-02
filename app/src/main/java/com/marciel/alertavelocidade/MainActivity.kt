@@ -86,9 +86,11 @@ class MainActivity : Activity() {
         }
     }
 
+    private val ouvinte: () -> Unit = { atualizarTela() }
+
     override fun onStart() {
         super.onStart()
-        SpeedState.listener = { atualizarTela() }
+        SpeedState.ouvintes.add(ouvinte)
         // Se o modo automático estava ligado mas o serviço não está rodando, liga de novo.
         if ((SpeedState.auto(this) || SpeedState.manual(this)) && !SpeedState.rodando && temLocalizacao()) {
             sincronizarServico()
@@ -98,7 +100,7 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
-        SpeedState.listener = null
+        SpeedState.ouvintes.remove(ouvinte)
     }
 
     private fun mudarLimite(delta: Int) {

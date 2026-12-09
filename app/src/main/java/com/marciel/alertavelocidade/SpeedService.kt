@@ -11,8 +11,6 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
@@ -30,7 +28,6 @@ import kotlin.math.roundToInt
 class SpeedService : Service(), LocationListener {
 
     private lateinit var locationManager: LocationManager
-    private var tone: ToneGenerator? = null
     private var ultimoAlerta = 0L
     private var acimaDoLimite = false
     private var ultimoAvisoCarro = 0L
@@ -54,7 +51,7 @@ class SpeedService : Service(), LocationListener {
         CarAviso.criarCanal(this)
         locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         ultimoMovimento = SystemClock.elapsedRealtime()
-        tone = try { ToneGenerator(AudioManager.STREAM_ALARM, 100) } catch (e: RuntimeException) { null }
+        Som.iniciar(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -95,8 +92,6 @@ class SpeedService : Service(), LocationListener {
 
     override fun onDestroy() {
         locationManager.removeUpdates(this)
-        tone?.release()
-        tone = null
         CarAviso.limpar(this)
         SpeedState.rodando = false
         SpeedState.velocidade = null
@@ -170,12 +165,12 @@ class SpeedService : Service(), LocationListener {
                 distanciaAoCaminho(anterior, loc, ativo.latFim, ativo.lonFim) <= raioDo(ativo) -> {
                     trechoBloqueado = ativo
                     sairDoTrecho()
-                    bipCurto(ToneGenerator.TONE_PROP_ACK); BipCarro.saida(this)
+                    Som.saida(this)
                 }
                 // Segurança: muito longe, saiu por outro caminho sem passar pelo fim.
                 distancia(loc, ativo.latIni, ativo.lonIni) > DISTANCIA_SEGURANCA_METROS -> {
                     sairDoTrecho()
-                    bipCurto(ToneGenerator.TONE_PROP_ACK); BipCarro.saida(this)
+                    Som.saida(this)
                 }
             }
             return
@@ -187,8 +182,7 @@ class SpeedService : Service(), LocationListener {
                 !seguindoAoContrario(loc, kmh, it)
         } ?: return
         entrarNoTrecho(novo)
-        bipCurto(ToneGenerator.TONE_PROP_BEEP2)
-        BipCarro.entrada(this)
+        Som.entrada(this)
     }
 
     private fun entrarNoTrecho(t: Trecho) {
@@ -284,8 +278,7 @@ class SpeedService : Service(), LocationListener {
         if (agora - ultimoAlerta < INTERVALO_ALERTA_MS) return
         ultimoAlerta = agora
 
-        tone?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 700)
-        BipCarro.alerta(this)
+        Som.alerta(this)
 
         val vibrator: Vibrator = if (Build.VERSION.SDK_INT >= 31) {
             getSystemService(VibratorManager::class.java).defaultVibrator
@@ -296,10 +289,6 @@ class SpeedService : Service(), LocationListener {
         vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 300, 150, 300), -1))
     }
 
-    /** Bip curto ao entrar (dois bips) e ao sair (um bip) de um trecho. */
-    private fun bipCurto(tipo: Int) {
-        tone?.startTone(tipo, 400)
-    }
 
     private fun textoNotificacao(): String {
         val v = SpeedState.velocidade?.roundToInt()

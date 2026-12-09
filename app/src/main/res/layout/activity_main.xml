@@ -108,12 +108,27 @@
         android:textColor="#FFFFFFFF"
         android:textSize="16sp" />
 
-    <Button
-        android:id="@+id/btnTrechos"
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:text="Meus trechos"
-        android:textSize="18sp" />
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btnTrechos"
+            android:layout_width="0dp"
+            android:layout_height="56dp"
+            android:layout_weight="1"
+            android:text="Meus trechos"
+            android:textSize="18sp" />
+
+        <Button
+            android:id="@+id/btnTestarSom"
+            android:layout_width="0dp"
+            android:layout_height="56dp"
+            android:layout_weight="1"
+            android:text="Testar som"
+            android:textSize="18sp" />
+    </LinearLayout>
 
     <Button
         android:id="@+id/btnIniciar"

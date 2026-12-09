@@ -49,6 +49,8 @@ class MainActivity : Activity() {
 
         findViewById<Button>(R.id.btnMenos).setOnClickListener { mudarLimite(-5) }
         findViewById<Button>(R.id.btnMais).setOnClickListener { mudarLimite(+5) }
+        Som.iniciar(this)
+        findViewById<Button>(R.id.btnTestarSom).setOnClickListener { Som.alerta(this) }
         findViewById<Button>(R.id.btnTrechos).setOnClickListener {
             startActivity(Intent(this, TrechosActivity::class.java))
         }

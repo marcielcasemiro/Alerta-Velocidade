@@ -3,73 +3,117 @@ package com.marciel.alertavelocidade
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
-import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Todos os sons do app.
+ * Sons e vibração do app — só no celular.
  *
- * - No celular: toca como ALARME, com o volume de alarme subido ao máximo só durante o bipe
- *   (depois volta ao que estava). Assim toca alto mesmo com o volume do celular baixo.
- * - No carro: se o celular estiver ligado ao som do carro (Bluetooth/USB), toca também como
- *   "instrução de navegação", que sai nos alto-falantes do carro.
+ * Por que o volume variava antes:
+ *  1. Com o Bluetooth do carro conectado, o Android às vezes mandava o alarme para o carro
+ *     (que podia estar em outra fonte, como rádio) em vez do alto-falante do celular.
+ *     Agora o som é enviado direto para o ALTO-FALANTE DO CELULAR.
+ *  2. O alto-falante "dorme" e leva uma fração de segundo para acordar; o começo de sons
+ *     curtos se perdia (virava só um "ruidinho"). Agora cada som começa com uma pequena
+ *     pausa silenciosa e os sons ficaram mais longos.
+ *  3. O volume de ALARME do celular é subido ao máximo só enquanto o som toca e depois
+ *     volta ao que estava (o despertador não muda).
  */
 object Som {
     private const val TAXA = 22050
-    private val handler = Handler(Looper.getMainLooper())
+    private const val SILENCIO_INICIAL_MS = 350
 
-    /** Volume de alarme original, para devolver depois do bipe (null = não alterado). */
+    private val handler = Handler(Looper.getMainLooper())
+    private var appContext: Context? = null
+
+    /** Volume de alarme original, para devolver depois do som (null = não alterado). */
     private var volumeOriginal: Int? = null
     private val restaurarVolume = Runnable { devolverVolume() }
 
-    // Alerta: dois tons alternados, bem chamativo (tipo sirene curta).
-    private val somAlerta by lazy { sirene(repeticoes = 3) }
-    private val somEntrada by lazy { bipes(2, 1000.0, 150, 90) }
-    private val somSaida by lazy { bipes(1, 750.0, 300, 50) }
+    /** Até quando o som atual está tocando (para não encavalar dois sons). */
+    private var tocandoAte = 0L
 
-    fun alerta(ctx: Context) = tocarTudo(ctx, somAlerta)
-    fun entrada(ctx: Context) = tocarTudo(ctx, somEntrada)
-    fun saida(ctx: Context) = tocarTudo(ctx, somSaida)
+    // Alerta: sirene de dois tons, repetida.
+    private val somAlerta by lazy { montar(listOf(1800.0 to 160, 1300.0 to 160), repeticoes = 4, pausaMs = 0) }
+    // Entrada: dois bipes subindo, duas vezes.
+    private val somEntrada by lazy { montar(listOf(1000.0 to 180, 1500.0 to 220), repeticoes = 2, pausaMs = 150) }
+    // Saída: dois bipes descendo, duas vezes.
+    private val somSaida by lazy { montar(listOf(1500.0 to 220, 900.0 to 320), repeticoes = 2, pausaMs = 150) }
 
-    private fun tocarTudo(ctx: Context, pcm: ShortArray) {
+    fun iniciar(ctx: Context) { appContext = ctx.applicationContext }
+
+    fun alerta(ctx: Context) {
+        tocar(ctx, somAlerta, prioridade = true)
+        vibrar(ctx, longArrayOf(0, 400, 150, 400))
+    }
+
+    fun entrada(ctx: Context) {
+        tocar(ctx, somEntrada, prioridade = true)
+        vibrar(ctx, longArrayOf(0, 200, 120, 200))
+    }
+
+    fun saida(ctx: Context) {
+        tocar(ctx, somSaida, prioridade = true)
+        vibrar(ctx, longArrayOf(0, 700))
+    }
+
+    private fun tocar(ctx: Context, pcm: ShortArray, prioridade: Boolean) {
+        iniciar(ctx)
+        val agora = SystemClock.elapsedRealtime()
+        if (!prioridade && agora < tocandoAte) return
+
         val am = ctx.getSystemService(AudioManager::class.java)
-        tocarNoCelular(am, pcm)
-        if (ligadoNoCarro(am)) tocarNoCarro(am, pcm)
-    }
+        val duracaoMs = pcm.size * 1000L / TAXA
+        tocandoAte = agora + duracaoMs
 
-    private fun tocarNoCelular(am: AudioManager, pcm: ShortArray) {
-        val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ALARM)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
         subirVolumeAlarme(am)
-        val duracao = tocar(am, pcm, attrs, pedirFoco = false)
-        handler.removeCallbacks(restaurarVolume)
-        handler.postDelayed(restaurarVolume, duracao + 500)
-    }
+        try {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(attrs)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(TAXA)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(pcm.size * 2)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
 
-    private fun tocarNoCarro(am: AudioManager, pcm: ShortArray) {
-        val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
-        tocar(am, pcm, attrs, pedirFoco = true)
-    }
+            // Sempre no alto-falante do celular, mesmo com Bluetooth do carro conectado.
+            am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                ?.let { track.setPreferredDevice(it) }
 
-    /** O celular está mandando som para o carro (Bluetooth de mídia ou USB)? */
-    private fun ligadoNoCarro(am: AudioManager): Boolean =
-        am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
-            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY ||
-                it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
-                it.type == AudioDeviceInfo.TYPE_BUS
+            track.write(pcm, 0, pcm.size)
+            track.setVolume(AudioTrack.getMaxVolume())
+            track.play()
+
+            handler.postDelayed({
+                try { track.stop() } catch (e: Exception) {}
+                track.release()
+            }, duracaoMs + 300)
+        } catch (e: Exception) {
+            // Sem som disponível agora; fica a vibração.
         }
+        handler.removeCallbacks(restaurarVolume)
+        handler.postDelayed(restaurarVolume, duracaoMs + 800)
+    }
 
     private fun subirVolumeAlarme(am: AudioManager) {
         try {
@@ -86,70 +130,39 @@ object Som {
         val original = volumeOriginal ?: return
         volumeOriginal = null
         try {
-            val am = appContext?.getSystemService(AudioManager::class.java) ?: return
-            am.setStreamVolume(AudioManager.STREAM_ALARM, original, 0)
+            appContext?.getSystemService(AudioManager::class.java)
+                ?.setStreamVolume(AudioManager.STREAM_ALARM, original, 0)
         } catch (e: Exception) {
         }
     }
 
-    /** Contexto do app, para devolver o volume depois. */
-    private var appContext: Context? = null
-    fun iniciar(ctx: Context) { appContext = ctx.applicationContext }
-
-    /** Toca o som e devolve a duração em ms. */
-    private fun tocar(am: AudioManager, pcm: ShortArray, attrs: AudioAttributes, pedirFoco: Boolean): Long {
-        val duracaoMs = pcm.size * 1000L / TAXA
+    private fun vibrar(ctx: Context, padrao: LongArray) {
         try {
-            val foco = if (pedirFoco) {
-                AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                    .setAudioAttributes(attrs)
-                    .build()
-                    .also { am.requestAudioFocus(it) }
-            } else null
-
-            val track = AudioTrack.Builder()
-                .setAudioAttributes(attrs)
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(TAXA)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .build()
-                )
-                .setBufferSizeInBytes(pcm.size * 2)
-                .setTransferMode(AudioTrack.MODE_STATIC)
-                .build()
-            track.write(pcm, 0, pcm.size)
-            track.setVolume(AudioTrack.getMaxVolume())
-            track.play()
-
-            handler.postDelayed({
-                try { track.stop() } catch (e: Exception) {}
-                track.release()
-                foco?.let { am.abandonAudioFocusRequest(it) }
-            }, duracaoMs + 300)
+            val v: Vibrator = if (Build.VERSION.SDK_INT >= 31) {
+                ctx.getSystemService(VibratorManager::class.java).defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                ctx.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            }
+            v.vibrate(VibrationEffect.createWaveform(padrao, -1))
         } catch (e: Exception) {
-            // Sem som disponível agora.
         }
-        return duracaoMs
     }
 
-    private fun bipes(vezes: Int, freq: Double, msBip: Int, msPausa: Int): ShortArray {
-        val nBip = TAXA * msBip / 1000
-        val nPausa = TAXA * msPausa / 1000
-        val pcm = ShortArray(vezes * (nBip + nPausa))
-        for (v in 0 until vezes) {
-            escreverTom(pcm, v * (nBip + nPausa), nBip, freq)
-        }
-        return pcm
-    }
-
-    private fun sirene(repeticoes: Int): ShortArray {
-        val n = TAXA * 150 / 1000
-        val pcm = ShortArray(repeticoes * 2 * n)
-        for (r in 0 until repeticoes) {
-            escreverTom(pcm, (2 * r) * n, n, 1800.0)
-            escreverTom(pcm, (2 * r + 1) * n, n, 1300.0)
+    /** Monta o som: silêncio inicial + sequência de tons, repetida. */
+    private fun montar(tons: List<Pair<Double, Int>>, repeticoes: Int, pausaMs: Int): ShortArray {
+        val silencio = TAXA * SILENCIO_INICIAL_MS / 1000
+        val nPausa = TAXA * pausaMs / 1000
+        val porRodada = tons.sumOf { TAXA * it.second / 1000 } + nPausa
+        val pcm = ShortArray(silencio + repeticoes * porRodada)
+        var pos = silencio
+        repeat(repeticoes) {
+            for ((freq, ms) in tons) {
+                val n = TAXA * ms / 1000
+                escreverTom(pcm, pos, n, freq)
+                pos += n
+            }
+            pos += nPausa
         }
         return pcm
     }

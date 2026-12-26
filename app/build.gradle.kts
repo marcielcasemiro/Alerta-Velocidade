@@ -15,8 +15,8 @@ android {
         applicationId = "com.marciel.alertavelocidade"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.7"
+        versionCode = 9
+        versionName = "2.0"
     }
 
     // Chave própria do app (fixa): permite instalar versões novas por cima.
@@ -45,10 +45,3 @@ android {
     }
 }
 
-dependencies {
-    // Necessário para o aviso aparecer na tela do carro (Android Auto).
-    implementation("androidx.core:core-ktx:1.13.1")
-    // Tela do app no multimídia do carro.
-    implementation("androidx.car.app:app:1.4.0")
-    implementation("androidx.lifecycle:lifecycle-common:2.6.2")
-}

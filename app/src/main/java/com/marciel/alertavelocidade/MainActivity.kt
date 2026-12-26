@@ -50,7 +50,14 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btnMenos).setOnClickListener { mudarLimite(-5) }
         findViewById<Button>(R.id.btnMais).setOnClickListener { mudarLimite(+5) }
         Som.iniciar(this)
-        findViewById<Button>(R.id.btnTestarSom).setOnClickListener { Som.alerta(this) }
+        // Toca os três sons em sequência: entrada, alerta e saída.
+        findViewById<Button>(R.id.btnTestarSom).setOnClickListener {
+            val h = android.os.Handler(mainLooper)
+            Toast.makeText(this, "Entrada… alerta… saída", Toast.LENGTH_SHORT).show()
+            Som.entrada(this)
+            h.postDelayed({ Som.alerta(this) }, 2000)
+            h.postDelayed({ Som.saida(this) }, 4500)
+        }
         findViewById<Button>(R.id.btnTrechos).setOnClickListener {
             startActivity(Intent(this, TrechosActivity::class.java))
         }

@@ -16,9 +16,6 @@ import android.os.Bundle
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
@@ -29,8 +26,6 @@ class SpeedService : Service(), LocationListener {
 
     private lateinit var locationManager: LocationManager
     private var ultimoAlerta = 0L
-    private var acimaDoLimite = false
-    private var ultimoAvisoCarro = 0L
     private var ultimaLocalizacao: Location? = null
     private var intervaloGps = 0L
 
@@ -48,7 +43,6 @@ class SpeedService : Service(), LocationListener {
     override fun onCreate() {
         super.onCreate()
         criarCanal()
-        CarAviso.criarCanal(this)
         locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         ultimoMovimento = SystemClock.elapsedRealtime()
         Som.iniciar(this)
@@ -57,10 +51,17 @@ class SpeedService : Service(), LocationListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Precisa ser chamado logo no início, sempre que o serviço é iniciado.
         val notif = montarNotificacao(textoNotificacao())
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-        } else {
-            startForeground(NOTIF_ID, notif)
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            } else {
+                startForeground(NOTIF_ID, notif)
+            }
+        } catch (e: Exception) {
+            // O Android não deixou ligar agora (ex.: sem "Permitir o tempo todo" ao religar o celular).
+            // Em vez de travar o app, desiste; ao abrir o app ele liga de novo.
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         // Se o celular foi desligado dentro do trecho (ex.: dentro do condomínio), continua ativo.
@@ -92,7 +93,6 @@ class SpeedService : Service(), LocationListener {
 
     override fun onDestroy() {
         locationManager.removeUpdates(this)
-        CarAviso.limpar(this)
         SpeedState.rodando = false
         SpeedState.velocidade = null
         SpeedState.trechoAtivo = null // continua salvo; volta quando o serviço religar
@@ -124,22 +124,9 @@ class SpeedService : Service(), LocationListener {
         atualizarNotificacao()
 
         val limite = SpeedState.limiteEfetivo(this)
-        val acima = limite != null && kmh >= limite
-        if (acima) alertar()
-        avisarCarro(acima, kmh, limite)
+        if (limite != null && kmh >= limite) alertar()
     }
 
-    /** Uma mensagem na tela do carro cada vez que passa a ficar acima do limite. */
-    private fun avisarCarro(acima: Boolean, kmh: Float, limite: Int?) {
-        val agora = SystemClock.elapsedRealtime()
-        if (acima && !acimaDoLimite && limite != null && agora - ultimoAvisoCarro > INTERVALO_AVISO_CARRO_MS) {
-            ultimoAvisoCarro = agora
-            CarAviso.mostrar(this, kmh.roundToInt(), limite)
-        } else if (!acima && acimaDoLimite) {
-            CarAviso.limpar(this)
-        }
-        acimaDoLimite = acima
-    }
 
     /**
      * Liga o trecho ao passar pelo ponto de INÍCIO (ex.: entrada do condomínio)
@@ -279,16 +266,7 @@ class SpeedService : Service(), LocationListener {
         ultimoAlerta = agora
 
         Som.alerta(this)
-
-        val vibrator: Vibrator = if (Build.VERSION.SDK_INT >= 31) {
-            getSystemService(VibratorManager::class.java).defaultVibrator
-        } else {
-            @Suppress("DEPRECATION")
-            getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-        }
-        vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 300, 150, 300), -1))
     }
-
 
     private fun textoNotificacao(): String {
         val v = SpeedState.velocidade?.roundToInt()
@@ -306,6 +284,10 @@ class SpeedService : Service(), LocationListener {
     }
 
     private fun criarCanal() {
+        val nm = getSystemService(NotificationManager::class.java)
+        // Canais antigos da integração com o carro (removida).
+        nm.deleteNotificationChannel("aviso_carro")
+        nm.deleteNotificationChannel("aviso_carro_v2")
         val canal = NotificationChannel(CANAL_ID, "Monitoramento de velocidade", NotificationManager.IMPORTANCE_LOW)
         getSystemService(NotificationManager::class.java).createNotificationChannel(canal)
     }

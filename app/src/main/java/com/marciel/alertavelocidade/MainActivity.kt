@@ -35,6 +35,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        // Com o app aberto, os botões de volume ajustam o volume do alerta (volume de alarme).
+        volumeControlStream = android.media.AudioManager.STREAM_ALARM
         TrechoStore.cadastrarIniciais(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 

@@ -33,7 +33,8 @@ App Android simples, para uso pessoal: mostra a velocidade atual pelo GPS e toca
 
 ## Som
 - Toca sempre no **alto-falante do celular** (mesmo com o Bluetooth do carro conectado),
-  no volume máximo de alarme só durante o som; depois o volume volta ao que estava.
+  no **volume de alarme** do celular, do jeito que você deixar (o app não mexe no volume).
+- Com o app aberto, os **botões de volume** do celular ajustam esse volume.
 - Botão **Testar som**: toca entrada, alerta e saída em sequência.
 - Se estiver em "Não perturbe", o Android pode bloquear o som; a vibração continua.
 

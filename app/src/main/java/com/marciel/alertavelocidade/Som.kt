@@ -26,8 +26,8 @@ import kotlin.math.sin
  *  2. O alto-falante "dorme" e leva uma fração de segundo para acordar; o começo de sons
  *     curtos se perdia (virava só um "ruidinho"). Agora cada som começa com uma pequena
  *     pausa silenciosa e os sons ficaram mais longos.
- *  3. O volume de ALARME do celular é subido ao máximo só enquanto o som toca e depois
- *     volta ao que estava (o despertador não muda).
+ *  3. O volume é o VOLUME DE ALARME do celular, do jeito que você deixar (o app não mexe nele).
+ *     Com o app aberto, os botões de volume do celular controlam esse volume.
  */
 object Som {
     private const val TAXA = 22050
@@ -35,10 +35,6 @@ object Som {
 
     private val handler = Handler(Looper.getMainLooper())
     private var appContext: Context? = null
-
-    /** Volume de alarme original, para devolver depois do som (null = não alterado). */
-    private var volumeOriginal: Int? = null
-    private val restaurarVolume = Runnable { devolverVolume() }
 
     /** Até quando o som atual está tocando (para não encavalar dois sons). */
     private var tocandoAte = 0L
@@ -76,7 +72,6 @@ object Som {
         val duracaoMs = pcm.size * 1000L / TAXA
         tocandoAte = agora + duracaoMs
 
-        subirVolumeAlarme(am)
         try {
             val attrs = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ALARM)
@@ -110,29 +105,6 @@ object Som {
             }, duracaoMs + 300)
         } catch (e: Exception) {
             // Sem som disponível agora; fica a vibração.
-        }
-        handler.removeCallbacks(restaurarVolume)
-        handler.postDelayed(restaurarVolume, duracaoMs + 800)
-    }
-
-    private fun subirVolumeAlarme(am: AudioManager) {
-        try {
-            val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
-            val atual = am.getStreamVolume(AudioManager.STREAM_ALARM)
-            if (volumeOriginal == null) volumeOriginal = atual
-            if (atual < max) am.setStreamVolume(AudioManager.STREAM_ALARM, max, 0)
-        } catch (e: Exception) {
-            // "Não perturbe" pode impedir mudar o volume; toca no volume atual.
-        }
-    }
-
-    private fun devolverVolume() {
-        val original = volumeOriginal ?: return
-        volumeOriginal = null
-        try {
-            appContext?.getSystemService(AudioManager::class.java)
-                ?.setStreamVolume(AudioManager.STREAM_ALARM, original, 0)
-        } catch (e: Exception) {
         }
     }
 
